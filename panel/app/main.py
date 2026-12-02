@@ -1347,15 +1347,33 @@ def api_web_catalogo(request: Request):
         "WHERE empresa_id = ? ORDER BY nombre", (empresa["id"],))]
 
     modo = (empresa["catalogo_modo"] or "internet").strip().lower()
-    condicion = "empresa_id = ?"
+    condicion = "p.empresa_id = ?"
     if modo == "activos":
-        condicion += " AND activo = 1"
+        condicion += " AND p.activo = 1"
     elif modo != "todos":
-        condicion += " AND internet = 1 AND activo = 1"
-    productos = [dict(p) for p in db.filas(
-        "SELECT id, codigo, codigo_a2, descripcion, marca, categoria, "
-        "unidad, moneda, precio FROM productos WHERE " + condicion +
-        " ORDER BY descripcion", (empresa["id"],))]
+        condicion += " AND p.internet = 1 AND p.activo = 1"
+    filas = db.filas(
+        "SELECT p.id, p.codigo, p.codigo_a2, p.descripcion, p.marca, "
+        "p.categoria, p.unidad, p.moneda, p.precio, "
+        "(SELECT s.existencia FROM stock s WHERE s.empresa_id = p.empresa_id "
+        " AND s.codigo_producto = p.codigo AND s.deposito = 1) AS dep1, "
+        "(SELECT s.existencia FROM stock s WHERE s.empresa_id = p.empresa_id "
+        " AND s.codigo_producto = p.codigo AND s.deposito = 2) AS dep2 "
+        "FROM productos p WHERE " + condicion +
+        " ORDER BY p.descripcion", (empresa["id"],))
+    modo_dep = (empresa["deposito_modo"] or "1").strip().lower()
+    productos = []
+    for fila in filas:
+        p = dict(fila)
+        dep1 = float(p.pop("dep1", 0) or 0)
+        dep2 = float(p.pop("dep2", 0) or 0)
+        if modo_dep == "2":
+            p["existencia"] = dep2
+        elif modo_dep == "suma":
+            p["existencia"] = dep1 + dep2
+        else:
+            p["existencia"] = dep1
+        productos.append(p)
     return {"ok": True, "categorias": categorias, "productos": productos}
 
 
