@@ -200,6 +200,19 @@ CREATE TABLE IF NOT EXISTS vendedores_a2 (
     UNIQUE (empresa_id, codigo)
 );
 
+-- Categorías de A2 (Scategoria). El agente de Baruj las sube completas y el
+-- panel las reemplaza; la web solo pone foto y visibilidad.
+CREATE TABLE IF NOT EXISTS categorias (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    empresa_id INTEGER NOT NULL REFERENCES empresas(id),
+    codigo TEXT NOT NULL,
+    nombre TEXT,
+    detalle TEXT,
+    activo INTEGER DEFAULT 1,
+    actualizado TEXT DEFAULT (datetime('now', 'localtime')),
+    UNIQUE (empresa_id, codigo)
+);
+
 -- Consecutivo por vendedor y año (número de pedido '26-20260001')
 CREATE TABLE IF NOT EXISTS consecutivos (
     empresa_id INTEGER NOT NULL,

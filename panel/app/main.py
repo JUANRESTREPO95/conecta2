@@ -1222,6 +1222,33 @@ def _guarda_vendedores(empresa_id: int, lote: list) -> int:
     return len(lote)
 
 
+def _guarda_categorias(empresa_id: int, lote: list) -> int:
+    """Reemplaza el espejo de categorías: el agente manda la lista completa.
+
+    Si A2 elimina una categoría, deja de existir aquí y la web la oculta sola
+    (conserva su foto y su interruptor por si vuelve).
+    """
+    con = db.conectar()
+    filas = []
+    for c in lote:
+        codigo = str(c.get("codigo") or "").strip()
+        if not codigo:
+            continue
+        filas.append((empresa_id, codigo, c.get("nombre") or codigo,
+                      c.get("detalle") or "", 1 if c.get("activo") else 0))
+    with con:
+        con.execute("DELETE FROM categorias WHERE empresa_id = ?", (empresa_id,))
+        con.executemany(
+            "INSERT INTO categorias (empresa_id, codigo, nombre, detalle, "
+            "activo, actualizado) VALUES (?, ?, ?, ?, ?, "
+            "datetime('now','localtime')) "
+            "ON CONFLICT(empresa_id, codigo) DO UPDATE SET "
+            "nombre=excluded.nombre, detalle=excluded.detalle, "
+            "activo=excluded.activo, actualizado=excluded.actualizado",
+            filas)
+    return len(filas)
+
+
 @app.post("/api/clientes")
 async def api_clientes(request: Request):
     usuario = usuario_agente(request)
@@ -1274,6 +1301,62 @@ async def api_vendedores(request: Request):
     except Exception as e:
         return _error_ocupado(e)
     return {"ok": True, "guardados": guardados}
+
+
+@app.post("/api/categorias")
+async def api_categorias(request: Request):
+    """Categorías de A2 subidas por el agente de Baruj (lista completa)."""
+    usuario = usuario_agente(request)
+    if usuario is None:
+        return Response('{"error": "token inválido"}', status_code=401,
+                        media_type="application/json")
+    if not usuario["empresa_id"]:
+        return Response('{"error": "agente sin empresa"}', status_code=400,
+                        media_type="application/json")
+    lote = await cuerpo_json(request)
+    try:
+        guardados = await run_in_threadpool(_guarda_categorias,
+                                            usuario["empresa_id"], lote)
+    except Exception as e:
+        return _error_ocupado(e)
+    return {"ok": True, "guardados": guardados}
+
+
+@app.get("/api/web/catalogo")
+def api_web_catalogo(request: Request):
+    """Categorías y productos para la web de Baruj (mismo token del agente).
+
+    Devuelve TODAS las categorías; la web decide cuáles muestra. Los productos
+    salen con la misma regla de catalogo_modo que usa la app.
+    """
+    usuario = usuario_agente(request)
+    if usuario is None:
+        return Response('{"error": "token inválido"}', status_code=401,
+                        media_type="application/json")
+    if not usuario["empresa_id"]:
+        return Response('{"error": "agente sin empresa"}', status_code=400,
+                        media_type="application/json")
+    empresa = db.fila("SELECT * FROM empresas WHERE id = ?",
+                      (usuario["empresa_id"],))
+    if empresa is None:
+        return Response('{"error": "empresa no encontrada"}', status_code=404,
+                        media_type="application/json")
+
+    categorias = [dict(c) for c in db.filas(
+        "SELECT codigo, nombre, detalle, activo FROM categorias "
+        "WHERE empresa_id = ? ORDER BY nombre", (empresa["id"],))]
+
+    modo = (empresa["catalogo_modo"] or "internet").strip().lower()
+    condicion = "empresa_id = ?"
+    if modo == "activos":
+        condicion += " AND activo = 1"
+    elif modo != "todos":
+        condicion += " AND internet = 1 AND activo = 1"
+    productos = [dict(p) for p in db.filas(
+        "SELECT id, codigo, codigo_a2, descripcion, marca, categoria, "
+        "unidad, moneda, precio FROM productos WHERE " + condicion +
+        " ORDER BY descripcion", (empresa["id"],))]
+    return {"ok": True, "categorias": categorias, "productos": productos}
 
 
 @app.get("/clientes/buscar")
