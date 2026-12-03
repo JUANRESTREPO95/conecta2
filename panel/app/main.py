@@ -1534,6 +1534,25 @@ def api_web_whatsapp_pendientes(request: Request):
     return {"ok": True, "pedidos": pedidos}
 
 
+@app.get("/api/web/whatsapp-errores")
+def api_web_whatsapp_errores(request: Request):
+    """Últimos avisos de WhatsApp que no pudieron enviarse."""
+    usuario = usuario_agente(request)
+    if usuario is None:
+        return Response('{"error": "token inválido"}', status_code=401,
+                        media_type="application/json")
+    if not usuario["empresa_id"]:
+        return Response('{"error": "agente sin empresa"}', status_code=400,
+                        media_type="application/json")
+    filas = db.filas(
+        "SELECT id, numero, cliente_nombre, web_telefono, creado, wa_estado, "
+        "wa_error, COALESCE(wa_intentos, 0) AS wa_intentos, wa_ultimo "
+        "FROM pedidos WHERE empresa_id = ? AND origen = 'web' "
+        "AND wa_estado = 'error' ORDER BY id DESC LIMIT 20",
+        (usuario["empresa_id"],))
+    return {"ok": True, "pedidos": [dict(f) for f in filas]}
+
+
 @app.post("/api/web/whatsapp-estado")
 async def api_web_whatsapp_estado(request: Request):
     """El puente informa si el aviso de WhatsApp salió o falló."""
