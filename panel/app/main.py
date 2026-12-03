@@ -1518,7 +1518,16 @@ def api_web_whatsapp_pendientes(request: Request):
         "AND COALESCE(wa_estado, 'pendiente') = 'pendiente' "
         "AND web_telefono IS NOT NULL AND web_telefono <> '' "
         "ORDER BY id LIMIT 20", (usuario["empresa_id"],))
-    return {"ok": True, "pedidos": [dict(f) for f in filas]}
+    empresa = db.fila(
+        "SELECT whatsapp_texto FROM empresas WHERE id = ?",
+        (usuario["empresa_id"],))
+    mensaje = ((empresa["whatsapp_texto"] if empresa else "") or "").strip()
+    pedidos = []
+    for fila in filas:
+        pedido = dict(fila)
+        pedido["mensaje"] = mensaje
+        pedidos.append(pedido)
+    return {"ok": True, "pedidos": pedidos}
 
 
 @app.post("/api/web/whatsapp-estado")
@@ -2785,6 +2794,7 @@ def configuracion_post(request: Request, empresa_id: int = Form(...),
                        admin_reenviar_a2: str = Form(""),
                        web_cliente: str = Form(""),
                        web_monto_minimo: str = Form("0"),
+                       whatsapp_texto: str = Form(""),
                        formato_numero: str = Form("{vendedor}-{anio}{numero}"),
                        reinicio_numero: str = Form("anual"),
                        digitos_numero: int = Form(4),
@@ -2978,6 +2988,7 @@ def configuracion_post(request: Request, empresa_id: int = Form(...),
                 "cliente_predeterminado_rif = ?, formato_numero = ?, "
                 "web_cliente_codigo = ?, web_cliente_nombre = ?, "
                 "web_cliente_nit = ?, web_cliente_rif = ?, web_monto_minimo = ?, "
+                "whatsapp_texto = ?, "
                 "reinicio_numero = ?, digitos_numero = ?, cartera_url = ?, "
                 "cartera_columnas = ?, cartera_columna_vendedor = ?, "
                 "cartera_filtros = ?, cartera_columna_saldo = ?, "
@@ -2996,6 +3007,7 @@ def configuracion_post(request: Request, empresa_id: int = Form(...),
                  codigo_def or None, nombre_def, nit_def, rif_def,
                  formato_numero.strip(),
                  codigo_web or None, nombre_web, nit_web, rif_web, monto_web,
+                 whatsapp_texto.strip()[:1000] or None,
                  reinicio_numero, digitos_numero,
                  cartera_destino or None,
                  json.dumps(columnas_cartera, ensure_ascii=False),

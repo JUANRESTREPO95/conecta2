@@ -183,6 +183,13 @@
                value="{{ e.web_monto_minimo or 0 }}">
       </label>
       <p class="sub">Con 20000, la web no deja finalizar compras por debajo de ese monto.</p>
+
+      <h2 style="margin-top:1.4rem">WhatsApp de pedidos web</h2>
+      <label>Mensaje para el cliente
+        <textarea name="whatsapp_texto" rows="4" maxlength="1000">{{ e.whatsapp_texto or '' }}</textarea>
+      </label>
+      <p class="sub">Variables: <code>{nombre}</code> y <code>{numero}</code>.
+        Si lo dejas vacío, el puente de WhatsApp usa su propio mensaje.</p>
     </div>
 
     <div class="caja config-columna">
