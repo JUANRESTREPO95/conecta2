@@ -1377,6 +1377,123 @@ def api_web_catalogo(request: Request):
     return {"ok": True, "categorias": categorias, "productos": productos}
 
 
+def usuario_web(empresa_id: int):
+    """Usuario interno 'WEB' para los pedidos que llegan de la página."""
+    fila = db.fila(
+        "SELECT * FROM usuarios WHERE empresa_id = ? AND codigo = 'WEB' "
+        "AND rol = 'vendedor' LIMIT 1", (empresa_id,))
+    if fila is not None:
+        return fila
+    db.ejecutar(
+        "INSERT INTO usuarios (empresa_id, codigo, clave_hash, nombre, rol, "
+        "activo) VALUES (?, 'WEB', ?, 'Pedidos web', 'vendedor', 0)",
+        (empresa_id, seguridad.hash_clave(uuid.uuid4().hex)))
+    return db.fila(
+        "SELECT * FROM usuarios WHERE empresa_id = ? AND codigo = 'WEB' "
+        "AND rol = 'vendedor' LIMIT 1", (empresa_id,))
+
+
+@app.post("/api/web/pedido")
+async def api_web_pedido(request: Request):
+    """Pedido enviado desde la web. Queda en estado 'web' hasta que el
+    admin o el super lo aprueben y el agente lo monte en A2."""
+    usuario = usuario_agente(request)
+    if usuario is None:
+        return Response('{"error": "token inválido"}', status_code=401,
+                        media_type="application/json")
+    if not usuario["empresa_id"]:
+        return Response('{"error": "agente sin empresa"}', status_code=400,
+                        media_type="application/json")
+    try:
+        datos = await request.json()
+    except Exception:
+        return _json_error("datos inválidos")
+    if not isinstance(datos, dict):
+        return _json_error("datos inválidos")
+    cliente = datos.get("cliente") or {}
+    nombre = str(cliente.get("nombre") or "").strip()[:100]
+    ciudad = str(cliente.get("ciudad") or "").strip()[:80]
+    direccion = str(cliente.get("direccion") or "").strip()[:200]
+    telefono = str(cliente.get("telefono") or "").strip()[:30]
+    digitos = "".join(c for c in telefono if c.isdigit())
+    if not nombre or not ciudad or not direccion or len(digitos) < 7:
+        return _json_error("Faltan datos del cliente")
+    items = datos.get("items")
+    if not isinstance(items, list) or not items:
+        return _json_error("El pedido no tiene productos")
+    empresa = db.fila("SELECT * FROM empresas WHERE id = ?",
+                      (usuario["empresa_id"],))
+    if empresa is None:
+        return _json_error("Empresa no encontrada", 404)
+
+    # idempotencia: si la web reintenta con el mismo uuid, devolver el pedido
+    uuid_pedido = str(datos.get("uuid") or "").strip()[:60]
+    if uuid_pedido:
+        previo = db.fila(
+            "SELECT id, numero, estado, total FROM pedidos WHERE empresa_id = ? "
+            "AND uuid = ? AND origen = 'web'", (empresa["id"], uuid_pedido))
+        if previo is not None:
+            return {"ok": True, "repetido": True, "numero": previo["numero"],
+                    "estado": previo["estado"], "total": previo["total"]}
+
+    agrupados: dict[str, int] = {}
+    for it in items:
+        try:
+            codigo = str(it.get("codigo") or "")
+            cantidad = int(float(it.get("cantidad") or 0))
+        except Exception:
+            continue
+        if codigo and cantidad > 0:
+            agrupados[codigo] = agrupados.get(codigo, 0) + cantidad
+    if not agrupados:
+        return _json_error("El pedido no tiene cantidades válidas")
+
+    lineas = []
+    total = 0.0
+    for codigo, cantidad in agrupados.items():
+        producto = db.fila(
+            "SELECT codigo, descripcion, precio FROM productos "
+            "WHERE empresa_id = ? AND codigo = ?", (empresa["id"], codigo))
+        if producto is None:
+            return _json_error(f"Producto no encontrado: {codigo}", 404)
+        existencia = existencia_visible(empresa, producto["codigo"])
+        if cantidad > existencia:
+            return _json_error(
+                f"Sin existencia suficiente para {producto['descripcion']}", 409)
+        precio = float(producto["precio"] or 0)
+        total += cantidad * precio
+        lineas.append({"codigo": producto["codigo"],
+                       "descripcion": producto["descripcion"],
+                       "cantidad": cantidad, "precio": precio})
+
+    minimo = float(empresa["web_monto_minimo"] or 0)
+    if minimo > 0 and total < minimo:
+        return _json_error(
+            f"El mínimo de compra es {minimo:g}", 400)
+
+    web = usuario_web(empresa["id"])
+    numero = numero_siguiente(empresa["id"], web, empresa)
+    referencia = (f"WEB {nombre} · {ciudad} · {direccion} · "
+                  f"Tel {telefono}")[:250]
+    con = db.conectar()
+    with con:
+        cur = con.execute(
+            "INSERT INTO pedidos (empresa_id, vendedor_id, numero, referencia, "
+            "estado, total, cliente_nombre, web_ciudad, web_direccion, "
+            "web_telefono, uuid, origen) "
+            "VALUES (?, ?, ?, ?, 'web', ?, ?, ?, ?, ?, ?, 'web')",
+            (empresa["id"], web["id"], numero, referencia, total, nombre,
+             ciudad, direccion, telefono, uuid_pedido or None))
+        pedido_id = cur.lastrowid
+        for linea in lineas:
+            con.execute(
+                "INSERT INTO pedido_lineas (pedido_id, codigo, descripcion, "
+                "cantidad, precio) VALUES (?, ?, ?, ?, ?)",
+                (pedido_id, linea["codigo"], linea["descripcion"],
+                 linea["cantidad"], linea["precio"]))
+    return {"ok": True, "numero": numero, "total": total}
+
+
 @app.get("/clientes/buscar")
 def clientes_buscar(request: Request, q: str = "", limite: int = 15):
     """Busca clientes de la empresa para elegirlos en el pedido."""
@@ -2605,6 +2722,8 @@ def configuracion_post(request: Request, empresa_id: int = Form(...),
                        usar_autorizados: str = Form(""),
                        usar_clientes_nuevos: str = Form(""),
                        cliente_predeterminado: str = Form(""),
+                       web_cliente: str = Form(""),
+                       web_monto_minimo: str = Form("0"),
                        formato_numero: str = Form("{vendedor}-{anio}{numero}"),
                        reinicio_numero: str = Form("anual"),
                        digitos_numero: int = Form(4),
@@ -2766,6 +2885,24 @@ def configuracion_post(request: Request, empresa_id: int = Form(...),
             rif_def = elegido["rif"]
         else:
             codigo_def = ""
+    # cliente y monto mínimo de la web
+    codigo_web = (web_cliente or "").strip()
+    nombre_web = nit_web = rif_web = None
+    if codigo_web:
+        elegido_web = db.fila(
+            "SELECT nombre, nit, rif FROM clientes WHERE empresa_id = ? "
+            "AND codigo = ?", (empresa_id, codigo_web))
+        if elegido_web:
+            nombre_web = elegido_web["nombre"]
+            nit_web = elegido_web["nit"]
+            rif_web = elegido_web["rif"]
+        else:
+            codigo_web = ""
+    try:
+        monto_web = float(str(web_monto_minimo or "0").replace(",", "."))
+    except Exception:
+        monto_web = 0.0
+    monto_web = max(0.0, monto_web)
     db.ejecutar("UPDATE empresas SET nombre = ?, deposito_modo = ?, "
                 "ocultar_agotados = ?, color_primario = ?, color_cartera = ?, "
                 "color_secundario = ?, "
@@ -2776,6 +2913,8 @@ def configuracion_post(request: Request, empresa_id: int = Form(...),
                 "cliente_predeterminado_nombre = ?, "
                 "cliente_predeterminado_nit = ?, "
                 "cliente_predeterminado_rif = ?, formato_numero = ?, "
+                "web_cliente_codigo = ?, web_cliente_nombre = ?, "
+                "web_cliente_nit = ?, web_cliente_rif = ?, web_monto_minimo = ?, "
                 "reinicio_numero = ?, digitos_numero = ?, cartera_url = ?, "
                 "cartera_columnas = ?, cartera_columna_vendedor = ?, "
                 "cartera_filtros = ?, cartera_columna_saldo = ?, "
@@ -2791,7 +2930,9 @@ def configuracion_post(request: Request, empresa_id: int = Form(...),
                  filtro, max(0, minimo), usar_clientes_on,
                  usar_autorizados_on, usar_clientes_nuevos_on,
                  codigo_def or None, nombre_def, nit_def, rif_def,
-                 formato_numero.strip(), reinicio_numero, digitos_numero,
+                 formato_numero.strip(),
+                 codigo_web or None, nombre_web, nit_web, rif_web, monto_web,
+                 reinicio_numero, digitos_numero,
                  cartera_destino or None,
                  json.dumps(columnas_cartera, ensure_ascii=False),
                  (cartera_columna_vendedor or "").strip() or None,
@@ -3332,13 +3473,75 @@ def pedido_enviar(request: Request, referencia: str = Form(""),
     return RedirectResponse(f"/pedidos/{pedido_id}?creado=1", status_code=303)
 
 
+@app.get("/pedidos/web")
+def pedidos_web(request: Request):
+    """Pedidos que llegan de la página web (solo admin y super)."""
+    usuario = requiere_rol(request, ("admin", "super"))
+    if usuario is None:
+        return RedirectResponse("/login", status_code=303)
+    empresa = empresa_del(usuario, None)
+    if empresa is None:
+        return RedirectResponse("/pedidos", status_code=303)
+    filas = db.filas(
+        "SELECT * FROM pedidos WHERE empresa_id = ? AND origen = 'web' "
+        "ORDER BY id DESC LIMIT 300", (empresa["id"],))
+    lista = []
+    for p in filas:
+        pedido = dict(p)
+        pedido["lineas"] = db.filas(
+            "SELECT codigo, descripcion, cantidad, precio FROM pedido_lineas "
+            "WHERE pedido_id = ? ORDER BY id", (p["id"],))
+        lista.append(pedido)
+    return respuesta(request, "pedidos_web.html", {
+        "lista": lista, "empresa": empresa})
+
+
+@app.post("/pedidos/web/aprobar")
+def pedidos_web_aprobar(request: Request, id: int = Form(...)):
+    usuario = requiere_rol(request, ("admin", "super"))
+    if usuario is None:
+        return RedirectResponse("/login", status_code=303)
+    empresa = empresa_del(usuario, None)
+    if empresa is None:
+        return RedirectResponse("/pedidos/web?error=empresa", status_code=303)
+    pedido = db.fila(
+        "SELECT id FROM pedidos WHERE id = ? AND empresa_id = ? "
+        "AND origen = 'web' AND estado = 'web'", (id, empresa["id"]))
+    if pedido is None:
+        return RedirectResponse("/pedidos/web?error=pedido", status_code=303)
+    db.ejecutar(
+        "UPDATE pedidos SET estado = 'pendiente', cliente_codigo = ?, "
+        "cliente_nit = ?, error_a2 = NULL WHERE id = ? AND estado = 'web'",
+        (empresa["web_cliente_codigo"] or None,
+         empresa["web_cliente_nit"] or None, id))
+    return RedirectResponse("/pedidos/web?ok=1", status_code=303)
+
+
+@app.post("/pedidos/web/eliminar")
+def pedidos_web_eliminar(request: Request, id: int = Form(...)):
+    usuario = requiere_rol(request, ("admin", "super"))
+    if usuario is None:
+        return RedirectResponse("/login", status_code=303)
+    empresa = empresa_del(usuario, None)
+    if empresa is None:
+        return RedirectResponse("/pedidos/web?error=empresa", status_code=303)
+    pedido = db.fila(
+        "SELECT id FROM pedidos WHERE id = ? AND empresa_id = ? "
+        "AND origen = 'web'", (id, empresa["id"]))
+    if pedido is None:
+        return RedirectResponse("/pedidos/web?error=pedido", status_code=303)
+    db.ejecutar("DELETE FROM pedido_lineas WHERE pedido_id = ?", (id,))
+    db.ejecutar("DELETE FROM pedidos WHERE id = ?", (id,))
+    return RedirectResponse("/pedidos/web?ok=2", status_code=303)
+
+
 @app.get("/pedidos")
 def pedidos(request: Request, pagina: int = 1, estado: str = ""):
     usuario = requiere_rol(request, ("vendedor", "admin", "super"))
     if usuario is None:
         return RedirectResponse("/login", status_code=303)
     por_pagina = 50
-    condicion = "1=1"
+    condicion = "COALESCE(p.origen, '') <> 'web'"
     valores: list = []
     if usuario["rol"] == "vendedor":
         condicion += " AND p.vendedor_id = ?"
@@ -3388,7 +3591,7 @@ def pedidos_estados(request: Request, pagina: int = 1, estado: str = ""):
     if usuario is None:
         return {"items": []}
     por_pagina = 50
-    condicion = "1=1"
+    condicion = "COALESCE(p.origen, '') <> 'web'"
     valores: list = []
     if usuario["rol"] == "vendedor":
         condicion += " AND p.vendedor_id = ?"

@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block contenido %}
+<h1>Pedidos web</h1>
+{% if request.query_params.get('ok') == '1' %}<p class="ok">Pedido enviado al A2. El agente lo montará en el próximo ciclo.</p>{% endif %}
+{% if request.query_params.get('ok') == '2' %}<p class="ok">Pedido eliminado del panel. El consecutivo no cambia.</p>{% endif %}
+{% if request.query_params.get('error') %}<p class="error">No se pudo hacer la operación.</p>{% endif %}
+<p class="sub">
+  Los pedidos web quedan aquí hasta que los subas al A2. El vendedor en A2 será WEB.
+</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Pedido</th><th>Cliente</th><th>Teléfono</th><th>Ciudad / Dirección</th>
+      <th>Productos</th><th>Total</th><th>Estado</th><th></th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for p in lista %}
+    <tr>
+      <td>{{ p.numero }}<br><small class="sub">{{ p.creado or "" }}</small></td>
+      <td>{{ p.cliente_nombre or "—" }}</td>
+      <td>
+        {% if p.web_telefono %}
+        <a href="https://wa.me/{{ p.web_telefono | replace(' ', '') | replace('+', '') | replace('-', '') }}"
+           target="_blank" rel="noopener">{{ p.web_telefono }}</a>
+        {% else %}—{% endif %}
+      </td>
+      <td>
+        {{ p.web_ciudad or "—" }}<br>
+        <small class="sub">{{ p.web_direccion or "" }}</small>
+      </td>
+      <td>
+        <ul class="lista-lineas">
+          {% for l in p.lineas %}
+          <li>{{ l.cantidad | num }} × {{ l.descripcion or l.codigo }} — {{ (l.cantidad * l.precio) | num }}</li>
+          {% endfor %}
+        </ul>
+      </td>
+      <td>{{ p.total | num }}</td>
+      <td>
+        <span class="pill pill-{{ p.estado }}">{{ p.estado }}</span>
+        {% if p.error_a2 %}
+        <small class="error">{{ (p.error_a2 or "")[:120] }}</small>
+        {% endif %}
+      </td>
+      <td>
+        <span class="acciones-fila">
+          {% if p.estado == 'web' %}
+          <form method="post" action="/pedidos/web/aprobar" class="inline"
+                onsubmit="return confirm('¿Subir el pedido {{ p.numero }} al A2?')">
+            <input type="hidden" name="id" value="{{ p.id }}">
+            <button type="submit">Subir al A2</button>
+          </form>
+          {% endif %}
+          <form method="post" action="/pedidos/web/eliminar" class="inline"
+                onsubmit="return confirm('¿Eliminar el pedido {{ p.numero }} del panel? Si ya está en A2, allá permanece.')">
+            <input type="hidden" name="id" value="{{ p.id }}">
+            <button type="submit" class="rojo">Eliminar</button>
+          </form>
+        </span>
+      </td>
+    </tr>
+    {% else %}
+    <tr><td colspan="8">Todavía no hay pedidos web.</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

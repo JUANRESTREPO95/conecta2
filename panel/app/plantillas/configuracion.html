@@ -152,6 +152,30 @@
           {% endif %}
         </p>
       </div>
+
+      <h2 style="margin-top:1.4rem">Configuración Web</h2>
+      <p class="sub">Para los pedidos que llegan desde la página web.</p>
+      <label>Cliente predeterminado de los pedidos web
+        <input type="text" id="wc-buscar" placeholder="Escribe el nombre, código o NIT…"
+               autocomplete="off" value="{{ e.web_cliente_nombre or '' }}">
+        <input type="hidden" name="web_cliente" id="wc-codigo"
+               value="{{ e.web_cliente_codigo or '' }}">
+      </label>
+      <div id="wc-resultados" class="cliente-resultados"></div>
+      <p class="sub" id="wc-elegido">
+        {% if e.web_cliente_codigo %}
+        Cliente web: <strong>{{ e.web_cliente_nombre }}</strong>
+        — NIT {{ e.web_cliente_nit or '—' }}
+        <button type="button" class="mini" id="wc-quitar">Quitar</button>
+        {% else %}
+        Sin cliente web: los pedidos van como CONSUMIDOR FINAL.
+        {% endif %}
+      </p>
+      <label>Monto mínimo de compra de la web
+        <input name="web_monto_minimo" type="number" min="0" step="1000"
+               value="{{ e.web_monto_minimo or 0 }}">
+      </label>
+      <p class="sub">Con 20000, la web no deja finalizar compras por debajo de ese monto.</p>
     </div>
 
     <div class="caja config-columna">
@@ -604,6 +628,80 @@ mostrarClienteDefecto();
           ' columnas. Revisa el mapeo y guarda.';
       })
       .catch(function () { aviso.textContent = 'No se pudo leer la hoja.'; });
+  });
+})();
+
+(function () {
+  var entrada = document.getElementById('wc-buscar');
+  if (!entrada) return;
+  var hCodigo = document.getElementById('wc-codigo');
+  var caja = document.getElementById('wc-resultados');
+  var elegido = document.getElementById('wc-elegido');
+  var temporizador = null;
+
+  function esc(v) {
+    return String(v || '').replace(/[&<>"]/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
+    });
+  }
+  function pintarElegido(c) {
+    elegido.innerHTML = 'Cliente web: <strong>' +
+      esc(c.nombre || c.codigo) + '</strong>' +
+      (c.nit ? ' — NIT ' + esc(c.nit) : '') +
+      ' <button type="button" class="mini" id="wc-quitar">Quitar</button>';
+    var b = document.getElementById('wc-quitar');
+    if (b) b.addEventListener('click', quitar);
+  }
+  function quitar() {
+    hCodigo.value = '';
+    entrada.value = '';
+    caja.innerHTML = '';
+    elegido.innerHTML = 'Sin cliente web: los pedidos van como CONSUMIDOR FINAL.';
+  }
+  function elegir(c) {
+    hCodigo.value = c.codigo || '';
+    entrada.value = c.nombre || c.codigo;
+    pintarElegido(c);
+    caja.innerHTML = '';
+  }
+  function buscar() {
+    var q = entrada.value.trim();
+    if (q.length < 2) { caja.innerHTML = ''; return; }
+    fetch('/clientes/buscar?limite=20&q=' + encodeURIComponent(q))
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        var items = d.items || [];
+        caja.innerHTML = '';
+        var exacto = null;
+        items.forEach(function (c) {
+          if (!exacto && ((String(c.nit || '').trim() === q) ||
+                          (String(c.codigo || '').trim() === q))) exacto = c;
+          var fila = document.createElement('button');
+          fila.type = 'button';
+          fila.className = 'cliente-opcion';
+          fila.innerHTML = '<span><strong>' + esc(c.nombre) + '</strong></span>' +
+            '<span class="sub">NIT ' + esc(c.nit || '—') + ' · ' +
+            esc(c.codigo) + '</span>';
+          fila.addEventListener('click', function () { elegir(c); });
+          caja.appendChild(fila);
+        });
+        if (!items.length) {
+          caja.innerHTML = '<p class="sub">Sin coincidencias en los clientes ' +
+            'de A2 (se actualizan con el agente).</p>';
+        } else if (exacto) {
+          elegir(exacto);
+        } else if (items.length === 1) {
+          elegir(items[0]);
+        }
+      })
+      .catch(function () {});
+  }
+  var quitarInicial = document.getElementById('wc-quitar');
+  if (quitarInicial) quitarInicial.addEventListener('click', quitar);
+  entrada.addEventListener('input', function () {
+    hCodigo.value = '';
+    clearTimeout(temporizador);
+    temporizador = setTimeout(buscar, 200);
   });
 })();
 </script>
