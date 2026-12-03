@@ -112,6 +112,13 @@
         <input name="digitos_numero" type="number" min="1" max="6" step="1" value="{{ e.digitos_numero or 4 }}">
       </label>
 
+      <label>Reenviar pedidos al A2 desde administradores
+        <select name="admin_reenviar_a2">
+          <option value="1" {% if e.admin_reenviar_a2 %}selected{% endif %}>Sí: el admin también ve el botón</option>
+          <option value="" {% if not e.admin_reenviar_a2 %}selected{% endif %}>No: solo el superusuario</option>
+        </select>
+      </label>
+
       <label>Clientes en los pedidos
         <select name="usar_clientes" id="usar_clientes" onchange="mostrarClienteDefecto()">
           <option value="1" {% if e.usar_clientes %}selected{% endif %}>Activado: el vendedor puede elegir cliente</option>

@@ -2730,6 +2730,7 @@ def configuracion_post(request: Request, empresa_id: int = Form(...),
                        usar_autorizados: str = Form(""),
                        usar_clientes_nuevos: str = Form(""),
                        cliente_predeterminado: str = Form(""),
+                       admin_reenviar_a2: str = Form(""),
                        web_cliente: str = Form(""),
                        web_monto_minimo: str = Form("0"),
                        formato_numero: str = Form("{vendedor}-{anio}{numero}"),
@@ -2880,6 +2881,7 @@ def configuracion_post(request: Request, empresa_id: int = Form(...),
     usar_autorizados_on = 1 if (usar_clientes_on and usar_autorizados) else 0
     # crear clientes depende de que los clientes estén activados
     usar_clientes_nuevos_on = 1 if (usar_clientes_on and usar_clientes_nuevos) else 0
+    admin_reenviar_a2_on = 1 if admin_reenviar_a2 else 0
     # cliente predeterminado: se guarda el nombre/NIT/RIF del código elegido
     codigo_def = cliente_predeterminado.strip()
     nombre_def = nit_def = rif_def = None
@@ -2917,6 +2919,7 @@ def configuracion_post(request: Request, empresa_id: int = Form(...),
                 "color_letra = ?, logo = ?, filtro_existencia = ?, "
                 "existencia_minima = ?, usar_clientes = ?, "
                 "usar_autorizados = ?, usar_clientes_nuevos = ?, "
+                "admin_reenviar_a2 = ?, "
                 "cliente_predeterminado_codigo = ?, "
                 "cliente_predeterminado_nombre = ?, "
                 "cliente_predeterminado_nit = ?, "
@@ -2937,6 +2940,7 @@ def configuracion_post(request: Request, empresa_id: int = Form(...),
                  color_primario, color_cartera, color_primario, color_letra, logo,
                  filtro, max(0, minimo), usar_clientes_on,
                  usar_autorizados_on, usar_clientes_nuevos_on,
+                 admin_reenviar_a2_on,
                  codigo_def or None, nombre_def, nit_def, rif_def,
                  formato_numero.strip(),
                  codigo_web or None, nombre_web, nit_web, rif_web, monto_web,
@@ -3579,7 +3583,8 @@ def pedidos(request: Request, pagina: int = 1, estado: str = ""):
     return respuesta(request, "pedidos.html", {
         "lista": lista, "total_reg": total_reg, "pagina": pagina,
         "paginas": (total_reg + por_pagina - 1) // por_pagina or 1,
-        "estado": estado, "vendedores": vendedores})
+        "estado": estado, "vendedores": vendedores,
+        "puede_reenviar": puede_reenviar_a2(usuario)})
 
 
 def _acceso_pedido(usuario) -> tuple[str, tuple]:
@@ -3590,6 +3595,21 @@ def _acceso_pedido(usuario) -> tuple[str, tuple]:
     if usuario["rol"] == "admin":
         return " AND p.empresa_id = ?", (usuario["empresa_id"],)
     return "", ()
+
+
+def puede_reenviar_a2(usuario, empresa_id=None) -> bool:
+    """El super siempre; el admin solo si el super lo habilitó."""
+    if usuario["rol"] == "super":
+        return True
+    if usuario["rol"] != "admin":
+        return False
+    if empresa_id:
+        empresa = db.fila(
+            "SELECT admin_reenviar_a2 FROM empresas WHERE id = ?",
+            (empresa_id,))
+    else:
+        empresa = empresa_del(usuario, None)
+    return bool(empresa and empresa["admin_reenviar_a2"])
 
 
 @app.get("/pedidos/estados")
@@ -3746,9 +3766,12 @@ def pedidos_reenviar_a2(request: Request, pedido_id: int):
         return RedirectResponse("/login", status_code=303)
     condicion, extra = _acceso_pedido(usuario)
     pedido = db.fila(
-        f"SELECT p.id, p.estado FROM pedidos p WHERE p.id = ? {condicion}",
+        f"SELECT p.id, p.estado, p.empresa_id FROM pedidos p "
+        f"WHERE p.id = ? {condicion}",
         (pedido_id,) + extra)
     if pedido is None or pedido["estado"] != "montado":
+        return RedirectResponse(f"/pedidos/{pedido_id}", status_code=303)
+    if not puede_reenviar_a2(usuario, pedido["empresa_id"]):
         return RedirectResponse(f"/pedidos/{pedido_id}", status_code=303)
     db.ejecutar(
         "UPDATE pedidos SET estado = 'pendiente', error_a2 = NULL, "
@@ -3791,4 +3814,6 @@ def pedidos_ver(request: Request, pedido_id: int):
     lineas = db.filas("SELECT * FROM pedido_lineas WHERE pedido_id = ? ORDER BY id",
                       (pedido_id,))
     return respuesta(request, "pedido_ver.html",
-                     {"pedido": pedido_r, "lineas": lineas})
+                     {"pedido": pedido_r, "lineas": lineas,
+                      "puede_reenviar": puede_reenviar_a2(
+                          usuario, pedido_r["empresa_id"])})
