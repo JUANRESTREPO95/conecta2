@@ -3354,6 +3354,27 @@ def pedidos_reenviar(request: Request, pedido_id: int):
     return RedirectResponse("/pedido", status_code=303)
 
 
+@app.post("/pedidos/{pedido_id}/reenviar-a2")
+def pedidos_reenviar_a2(request: Request, pedido_id: int):
+    """Vuelve a poner en cola un pedido ya montado con el mismo número, para
+    que el agente lo elimine de A2 y lo inserte de nuevo."""
+    usuario = requiere_rol(request, ("admin", "super"))
+    if usuario is None:
+        return RedirectResponse("/login", status_code=303)
+    condicion, extra = _acceso_pedido(usuario)
+    pedido = db.fila(
+        f"SELECT p.id, p.estado FROM pedidos p WHERE p.id = ? {condicion}",
+        (pedido_id,) + extra)
+    if pedido is None or pedido["estado"] != "montado":
+        return RedirectResponse(f"/pedidos/{pedido_id}", status_code=303)
+    db.ejecutar(
+        "UPDATE pedidos SET estado = 'pendiente', error_a2 = NULL, "
+        "intentos = 0, montado = NULL, a2_autoincrement = NULL "
+        "WHERE id = ? AND estado = 'montado'", (pedido_id,))
+    return RedirectResponse(f"/pedidos/{pedido_id}?reenviado=1",
+                            status_code=303)
+
+
 @app.post("/pedidos/{pedido_id}/reintentar")
 def pedidos_reintentar(request: Request, pedido_id: int):
     """Vuelve a poner en cola un pedido que quedó en error (no toca A2)."""
