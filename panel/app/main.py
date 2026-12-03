@@ -1374,7 +1374,15 @@ def api_web_catalogo(request: Request):
         else:
             p["existencia"] = dep1
         productos.append(p)
-    return {"ok": True, "categorias": categorias, "productos": productos}
+    return {
+        "ok": True,
+        "categorias": categorias,
+        "productos": productos,
+        "web": {
+            "monto_minimo": float(empresa["web_monto_minimo"] or 0),
+            "cliente_nombre": (empresa["web_cliente_nombre"] or ""),
+        },
+    }
 
 
 def usuario_web(empresa_id: int):
