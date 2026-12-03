@@ -18,7 +18,7 @@
   <tbody>
     {% for p in lista %}
     <tr>
-      <td>{{ p.numero }}<br><small class="sub">{{ p.creado or "" }}</small></td>
+      <td><a href="/pedidos/{{ p.id }}">{{ p.numero }}</a><br><small class="sub">{{ p.creado or "" }}</small></td>
       <td>{{ p.cliente_nombre or "—" }}</td>
       <td>
         {% if p.web_telefono %}
@@ -29,9 +29,6 @@
       <td>
         {{ p.web_ciudad or "—" }}<br>
         <small class="sub">{{ p.web_direccion or "" }}</small>
-      </td>
-      <td>
-        <a href="/pedidos/{{ p.id }}">Ver</a>
       </td>
       <td>{{ p.total | num }}</td>
       <td>
