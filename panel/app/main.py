@@ -803,7 +803,7 @@ async def app_pedido(request: Request):
 
     referencia = " ".join(
         str(datos.get("referencia") or "").replace("\t", " ").splitlines()
-    ).strip()[:250]
+    ).strip()[:2000]
     cliente_codigo = str(datos.get("cliente_codigo") or "").strip()
     cliente_nombre = str(datos.get("cliente_nombre") or "").strip()
     cliente_nit = str(datos.get("cliente_nit") or "").strip()
@@ -1482,7 +1482,7 @@ async def api_web_pedido(request: Request):
     web = usuario_web(empresa["id"])
     numero = numero_siguiente(empresa["id"], web, empresa)
     referencia = (f"WEB {nombre} · {ciudad} · {direccion} · "
-                  f"Tel {telefono}")[:250]
+                  f"Tel {telefono}")[:2000]
     con = db.conectar()
     with con:
         cur = con.execute(
@@ -3495,7 +3495,7 @@ def pedido_enviar(request: Request, referencia: str = Form(""),
     empresa = empresa_del(usuario, None)
     # la referencia es un textarea: A2 no acepta saltos de línea en el INSERT
     referencia = " ".join(
-        referencia.replace("\t", " ").splitlines()).strip()[:250]
+        referencia.replace("\t", " ").splitlines()).strip()[:2000]
     # con Clientes activado, el vendedor TIENE que elegir un cliente
     if empresa["usar_clientes"] and not cliente_codigo.strip():
         return RedirectResponse("/pedido?falta_cliente=1", status_code=303)
