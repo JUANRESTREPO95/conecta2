@@ -44,7 +44,7 @@
           <button type="submit" title="Volver a intentar montar este mismo pedido">Reintentar</button>
         </form>
         {% endif %}
-        {% if p.estado == 'montado' and usuario.rol in ('admin', 'super') %}
+        {% if p.estado == 'montado' and puede_reenviar %}
         <form method="post" action="/pedidos/{{ p.id }}/reenviar-a2" class="inline"
               onsubmit="return confirm('¿Volver a enviar el pedido {{ p.numero }} al A2? Se reemplazará la fila existente.')">
           <button type="submit" title="Volver a montar este mismo pedido en A2">Reenviar al A2</button>

@@ -294,6 +294,7 @@ def esquema() -> None:  # crea tablas si faltan
         "ALTER TABLE clientes ADD COLUMN direccion TEXT",
         "ALTER TABLE clientes ADD COLUMN telefono TEXT",
         "ALTER TABLE empresas ADD COLUMN usar_clientes_nuevos INTEGER DEFAULT 0",
+        "ALTER TABLE empresas ADD COLUMN admin_reenviar_a2 INTEGER DEFAULT 0",
         "ALTER TABLE app_tokens ADD COLUMN token_visible TEXT",
         "ALTER TABLE empresas ADD COLUMN cartera_url TEXT",
         "ALTER TABLE empresas ADD COLUMN cartera_columnas TEXT",
