@@ -273,7 +273,7 @@ def _sql_texto(t) -> str:
 
 def montar(pedido: dict) -> None:
     numero = pedido["numero"]
-    referencia = (pedido.get("referencia") or "")[:250]
+    referencia = (pedido.get("referencia") or "")[:2000]
     lineas = pedido["lineas"] or []
     if not lineas:
         api("/api/pedidos/error", {"id": pedido["id"],
