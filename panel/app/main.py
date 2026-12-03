@@ -2820,6 +2820,7 @@ def configuracion_post(request: Request, empresa_id: int = Form(...),
                        usar_clientes_nuevos: str = Form(""),
                        cliente_predeterminado: str = Form(""),
                        admin_reenviar_a2: str = Form(""),
+                       admin_reintentar_whatsapp: str = Form(""),
                        web_cliente: str = Form(""),
                        web_monto_minimo: str = Form("0"),
                        whatsapp_texto: str = Form(""),
@@ -2972,6 +2973,7 @@ def configuracion_post(request: Request, empresa_id: int = Form(...),
     # crear clientes depende de que los clientes estén activados
     usar_clientes_nuevos_on = 1 if (usar_clientes_on and usar_clientes_nuevos) else 0
     admin_reenviar_a2_on = 1 if admin_reenviar_a2 else 0
+    admin_reintentar_whatsapp_on = 1 if admin_reintentar_whatsapp else 0
     # cliente predeterminado: se guarda el nombre/NIT/RIF del código elegido
     codigo_def = cliente_predeterminado.strip()
     nombre_def = nit_def = rif_def = None
@@ -3010,6 +3012,7 @@ def configuracion_post(request: Request, empresa_id: int = Form(...),
                 "existencia_minima = ?, usar_clientes = ?, "
                 "usar_autorizados = ?, usar_clientes_nuevos = ?, "
                 "admin_reenviar_a2 = ?, "
+                "admin_reintentar_whatsapp = ?, "
                 "cliente_predeterminado_codigo = ?, "
                 "cliente_predeterminado_nombre = ?, "
                 "cliente_predeterminado_nit = ?, "
@@ -3031,7 +3034,7 @@ def configuracion_post(request: Request, empresa_id: int = Form(...),
                  color_primario, color_cartera, color_primario, color_letra, logo,
                  filtro, max(0, minimo), usar_clientes_on,
                  usar_autorizados_on, usar_clientes_nuevos_on,
-                 admin_reenviar_a2_on,
+                 admin_reenviar_a2_on, admin_reintentar_whatsapp_on,
                  codigo_def or None, nombre_def, nit_def, rif_def,
                  formato_numero.strip(),
                  codigo_web or None, nombre_web, nit_web, rif_web, monto_web,
@@ -3590,7 +3593,9 @@ def pedidos_web(request: Request):
         "SELECT * FROM pedidos WHERE empresa_id = ? AND origen = 'web' "
         "ORDER BY id DESC LIMIT 300", (empresa["id"],))
     return respuesta(request, "pedidos_web.html", {
-        "lista": lista, "empresa": empresa})
+        "lista": lista, "empresa": empresa,
+        "puede_reintentar": puede_reintentar_whatsapp(
+            usuario, empresa["id"])})
 
 
 @app.post("/pedidos/web/aprobar")
@@ -3641,6 +3646,8 @@ def pedidos_web_whatsapp(request: Request, id: int = Form(...)):
     empresa = empresa_del(usuario, None)
     if empresa is None:
         return RedirectResponse("/pedidos/web?error=empresa", status_code=303)
+    if not puede_reintentar_whatsapp(usuario, empresa["id"]):
+        return RedirectResponse("/pedidos/web?error=permiso", status_code=303)
     pedido = db.fila(
         "SELECT id FROM pedidos WHERE id = ? AND empresa_id = ? "
         "AND origen = 'web'", (id, empresa["id"]))
@@ -3717,6 +3724,21 @@ def puede_reenviar_a2(usuario, empresa_id=None) -> bool:
     else:
         empresa = empresa_del(usuario, None)
     return bool(empresa and empresa["admin_reenviar_a2"])
+
+
+def puede_reintentar_whatsapp(usuario, empresa_id=None) -> bool:
+    """El super siempre; el admin solo si el super lo habilitó."""
+    if usuario["rol"] == "super":
+        return True
+    if usuario["rol"] != "admin":
+        return False
+    if empresa_id:
+        empresa = db.fila(
+            "SELECT admin_reintentar_whatsapp FROM empresas WHERE id = ?",
+            (empresa_id,))
+    else:
+        empresa = empresa_del(usuario, None)
+    return bool(empresa and empresa["admin_reintentar_whatsapp"])
 
 
 @app.get("/pedidos/estados")

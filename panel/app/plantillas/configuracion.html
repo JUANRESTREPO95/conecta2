@@ -119,6 +119,13 @@
         </select>
       </label>
 
+      <label>Reintentar avisos de WhatsApp desde administradores
+        <select name="admin_reintentar_whatsapp">
+          <option value="1" {% if e.admin_reintentar_whatsapp %}selected{% endif %}>Sí: el admin también ve el botón</option>
+          <option value="" {% if not e.admin_reintentar_whatsapp %}selected{% endif %}>No: solo el superusuario</option>
+        </select>
+      </label>
+
       <label>Clientes en los pedidos
         <select name="usar_clientes" id="usar_clientes" onchange="mostrarClienteDefecto()">
           <option value="1" {% if e.usar_clientes %}selected{% endif %}>Activado: el vendedor puede elegir cliente</option>
