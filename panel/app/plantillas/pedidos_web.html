@@ -3,6 +3,7 @@
 <h1>Pedidos web</h1>
 {% if request.query_params.get('ok') == '1' %}<p class="ok">Pedido enviado al A2. El agente lo montará en el próximo ciclo.</p>{% endif %}
 {% if request.query_params.get('ok') == '2' %}<p class="ok">Pedido eliminado del panel. El consecutivo no cambia.</p>{% endif %}
+{% if request.query_params.get('ok') == '3' %}<p class="ok">Aviso de WhatsApp puesto en cola otra vez.</p>{% endif %}
 {% if request.query_params.get('error') %}<p class="error">No se pudo hacer la operación.</p>{% endif %}
 <p class="sub">
   Los pedidos web quedan aquí hasta que los subas al A2. El vendedor en A2 será WEB.
@@ -49,6 +50,12 @@
                 onsubmit="return confirm('¿Subir el pedido {{ p.numero }} al A2?')">
             <input type="hidden" name="id" value="{{ p.id }}">
             <button type="submit">Subir al A2</button>
+          </form>
+          {% endif %}
+          {% if p.wa_estado == 'error' %}
+          <form method="post" action="/pedidos/web/whatsapp" class="inline">
+            <input type="hidden" name="id" value="{{ p.id }}">
+            <button type="submit">Reintentar WhatsApp</button>
           </form>
           {% endif %}
           <form method="post" action="/pedidos/web/eliminar" class="inline"

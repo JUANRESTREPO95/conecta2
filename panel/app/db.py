@@ -320,6 +320,8 @@ def esquema() -> None:  # crea tablas si faltan
         "ALTER TABLE empresas ADD COLUMN whatsapp_texto TEXT DEFAULT NULL",
         "ALTER TABLE pedidos ADD COLUMN wa_error TEXT DEFAULT NULL",
         "ALTER TABLE pedidos ADD COLUMN wa_enviado TEXT DEFAULT NULL",
+        "ALTER TABLE pedidos ADD COLUMN wa_intentos INTEGER DEFAULT 0",
+        "ALTER TABLE pedidos ADD COLUMN wa_ultimo TEXT DEFAULT NULL",
         "ALTER TABLE app_tokens ADD COLUMN token_visible TEXT",
         "ALTER TABLE empresas ADD COLUMN cartera_url TEXT",
         "ALTER TABLE empresas ADD COLUMN cartera_columnas TEXT",

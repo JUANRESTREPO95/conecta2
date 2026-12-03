@@ -1513,10 +1513,14 @@ def api_web_whatsapp_pendientes(request: Request):
         return Response('{"error": "agente sin empresa"}', status_code=400,
                         media_type="application/json")
     filas = db.filas(
-        "SELECT id, numero, cliente_nombre, web_telefono, creado FROM pedidos "
+        "SELECT id, numero, cliente_nombre, web_telefono, creado, wa_estado, "
+        "wa_error, COALESCE(wa_intentos, 0) AS wa_intentos FROM pedidos "
         "WHERE empresa_id = ? AND origen = 'web' "
-        "AND COALESCE(wa_estado, 'pendiente') = 'pendiente' "
         "AND web_telefono IS NOT NULL AND web_telefono <> '' "
+        "AND (COALESCE(wa_estado, 'pendiente') = 'pendiente' "
+        "  OR (wa_estado = 'error' AND COALESCE(wa_intentos, 0) < 3 "
+        "      AND (wa_ultimo IS NULL OR wa_ultimo <= "
+        "           datetime('now','localtime','-1 minute')))) "
         "ORDER BY id LIMIT 20", (usuario["empresa_id"],))
     empresa = db.fila(
         "SELECT whatsapp_texto FROM empresas WHERE id = ?",
@@ -1557,9 +1561,14 @@ async def api_web_whatsapp_estado(request: Request):
     db.ejecutar(
         "UPDATE pedidos SET wa_estado = ?, wa_error = ?, "
         "wa_enviado = CASE WHEN ? = 'enviado' THEN "
-        "datetime('now','localtime') ELSE wa_enviado END "
+        "datetime('now','localtime') ELSE wa_enviado END, "
+        "wa_intentos = CASE WHEN ? = 'error' THEN "
+        "COALESCE(wa_intentos, 0) + 1 "
+        "WHEN ? = 'pendiente' THEN 0 ELSE COALESCE(wa_intentos, 0) END, "
+        "wa_ultimo = datetime('now','localtime') "
         "WHERE id = ? AND empresa_id = ? AND origen = 'web'",
-        (estado, error, estado, pedido_id, usuario["empresa_id"]))
+        (estado, error, estado, estado, estado, pedido_id,
+         usuario["empresa_id"]))
     return {"ok": True}
 
 
@@ -3602,6 +3611,28 @@ def pedidos_web_eliminar(request: Request, id: int = Form(...)):
     db.ejecutar("DELETE FROM pedido_lineas WHERE pedido_id = ?", (id,))
     db.ejecutar("DELETE FROM pedidos WHERE id = ?", (id,))
     return RedirectResponse("/pedidos/web?ok=2", status_code=303)
+
+
+@app.post("/pedidos/web/whatsapp")
+def pedidos_web_whatsapp(request: Request, id: int = Form(...)):
+    """Vuelve a poner en cola el aviso de WhatsApp de un pedido web."""
+    usuario = requiere_rol(request, ("admin", "super"))
+    if usuario is None:
+        return RedirectResponse("/login", status_code=303)
+    empresa = empresa_del(usuario, None)
+    if empresa is None:
+        return RedirectResponse("/pedidos/web?error=empresa", status_code=303)
+    pedido = db.fila(
+        "SELECT id FROM pedidos WHERE id = ? AND empresa_id = ? "
+        "AND origen = 'web'", (id, empresa["id"]))
+    if pedido is None:
+        return RedirectResponse("/pedidos/web?error=pedido", status_code=303)
+    db.ejecutar(
+        "UPDATE pedidos SET wa_estado = 'pendiente', wa_error = NULL, "
+        "wa_intentos = 0, wa_ultimo = NULL "
+        "WHERE id = ? AND empresa_id = ? AND origen = 'web'",
+        (id, empresa["id"]))
+    return RedirectResponse("/pedidos/web?ok=3", status_code=303)
 
 
 @app.get("/pedidos")
