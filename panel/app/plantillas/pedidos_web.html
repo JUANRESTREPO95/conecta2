@@ -39,6 +39,9 @@
         {% if p.error_a2 %}
         <small class="error">{{ (p.error_a2 or "")[:120] }}</small>
         {% endif %}
+        {% if p.wa_estado %}
+        <small class="sub">WhatsApp: {{ p.wa_estado }}{% if p.wa_error %} — {{ (p.wa_error or "")[:100] }}{% endif %}</small>
+        {% endif %}
       </td>
       <td>
         <span class="acciones-fila">

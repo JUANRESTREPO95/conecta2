@@ -1488,8 +1488,8 @@ async def api_web_pedido(request: Request):
         cur = con.execute(
             "INSERT INTO pedidos (empresa_id, vendedor_id, numero, referencia, "
             "estado, total, cliente_nombre, web_ciudad, web_direccion, "
-            "web_telefono, uuid, origen) "
-            "VALUES (?, ?, ?, ?, 'web', ?, ?, ?, ?, ?, ?, 'web')",
+            "web_telefono, uuid, origen, wa_estado) "
+            "VALUES (?, ?, ?, ?, 'web', ?, ?, ?, ?, ?, ?, 'web', 'pendiente')",
             (empresa["id"], web["id"], numero, referencia, total, nombre,
              ciudad, direccion, telefono, uuid_pedido or None))
         pedido_id = cur.lastrowid
@@ -1500,6 +1500,58 @@ async def api_web_pedido(request: Request):
                 (pedido_id, linea["codigo"], linea["descripcion"],
                  linea["cantidad"], linea["precio"]))
     return {"ok": True, "numero": numero, "total": total}
+
+
+@app.get("/api/web/whatsapp-pendientes")
+def api_web_whatsapp_pendientes(request: Request):
+    """Pedidos web que todavía no tienen aviso de WhatsApp."""
+    usuario = usuario_agente(request)
+    if usuario is None:
+        return Response('{"error": "token inválido"}', status_code=401,
+                        media_type="application/json")
+    if not usuario["empresa_id"]:
+        return Response('{"error": "agente sin empresa"}', status_code=400,
+                        media_type="application/json")
+    filas = db.filas(
+        "SELECT id, numero, cliente_nombre, web_telefono, creado FROM pedidos "
+        "WHERE empresa_id = ? AND origen = 'web' "
+        "AND COALESCE(wa_estado, 'pendiente') = 'pendiente' "
+        "AND web_telefono IS NOT NULL AND web_telefono <> '' "
+        "ORDER BY id LIMIT 20", (usuario["empresa_id"],))
+    return {"ok": True, "pedidos": [dict(f) for f in filas]}
+
+
+@app.post("/api/web/whatsapp-estado")
+async def api_web_whatsapp_estado(request: Request):
+    """El puente informa si el aviso de WhatsApp salió o falló."""
+    usuario = usuario_agente(request)
+    if usuario is None:
+        return Response('{"error": "token inválido"}', status_code=401,
+                        media_type="application/json")
+    if not usuario["empresa_id"]:
+        return Response('{"error": "agente sin empresa"}', status_code=400,
+                        media_type="application/json")
+    try:
+        cuerpo = await request.json()
+    except Exception:
+        cuerpo = {}
+    if not isinstance(cuerpo, dict):
+        return _json_error("datos inválidos")
+    try:
+        pedido_id = int(cuerpo.get("id"))
+    except (TypeError, ValueError):
+        return _json_error("pedido inválido")
+    estado = str(cuerpo.get("estado") or "error")
+    if estado not in ("pendiente", "enviado", "error"):
+        estado = "error"
+    error = str(cuerpo.get("error") or "")[:300] or None
+    db.ejecutar(
+        "UPDATE pedidos SET wa_estado = ?, wa_error = ?, "
+        "wa_enviado = CASE WHEN ? = 'enviado' THEN "
+        "datetime('now','localtime') ELSE wa_enviado END "
+        "WHERE id = ? AND empresa_id = ? AND origen = 'web'",
+        (estado, error, estado, pedido_id, usuario["empresa_id"]))
+    return {"ok": True}
 
 
 @app.get("/clientes/buscar")
