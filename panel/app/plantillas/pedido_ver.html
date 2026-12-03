@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block contenido %}
 {% if request.query_params.get('creado') %}<p class="ok">Pedido {{ pedido.numero }} enviado. El agente lo montará en A2.</p>{% endif %}
+{% if request.query_params.get('reenviado') %}<p class="ok">Pedido reenviado al A2. El agente lo montará de nuevo con el mismo número.</p>{% endif %}
 <h1>Pedido {{ pedido.numero }}</h1>
 <p class="sub">
   {{ pedido.creado }} · {{ pedido.vend_nombre }} ({{ pedido.vend_codigo }}) ·
@@ -33,6 +34,12 @@
   {% if pedido.estado == 'error' %}
   <form method="post" action="/pedidos/{{ pedido.id }}/reintentar">
     <button type="submit" title="Volver a intentar montar este mismo pedido en A2">Reintentar</button>
+  </form>
+  {% endif %}
+  {% if pedido.estado == 'montado' and usuario.rol in ('admin', 'super') %}
+  <form method="post" action="/pedidos/{{ pedido.id }}/reenviar-a2"
+        onsubmit="return confirm('¿Volver a enviar este pedido al A2? Se reemplazará la fila existente.')">
+    <button type="submit" title="Volver a montar este mismo pedido en A2">Reenviar al A2</button>
   </form>
   {% endif %}
   <form method="post" action="/pedidos/{{ pedido.id }}/reenviar">
