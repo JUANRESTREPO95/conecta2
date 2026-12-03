@@ -3494,16 +3494,9 @@ def pedidos_web(request: Request):
     empresa = empresa_del(usuario, None)
     if empresa is None:
         return RedirectResponse("/pedidos", status_code=303)
-    filas = db.filas(
+    lista = db.filas(
         "SELECT * FROM pedidos WHERE empresa_id = ? AND origen = 'web' "
         "ORDER BY id DESC LIMIT 300", (empresa["id"],))
-    lista = []
-    for p in filas:
-        pedido = dict(p)
-        pedido["lineas"] = db.filas(
-            "SELECT codigo, descripcion, cantidad, precio FROM pedido_lineas "
-            "WHERE pedido_id = ? ORDER BY id", (p["id"],))
-        lista.append(pedido)
     return respuesta(request, "pedidos_web.html", {
         "lista": lista, "empresa": empresa})
 

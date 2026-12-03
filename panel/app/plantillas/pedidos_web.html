@@ -12,7 +12,7 @@
   <thead>
     <tr>
       <th>Pedido</th><th>Cliente</th><th>Teléfono</th><th>Ciudad / Dirección</th>
-      <th>Productos</th><th>Total</th><th>Estado</th><th></th>
+      <th>Total</th><th>Estado</th><th></th>
     </tr>
   </thead>
   <tbody>
@@ -31,11 +31,7 @@
         <small class="sub">{{ p.web_direccion or "" }}</small>
       </td>
       <td>
-        <ul class="lista-lineas">
-          {% for l in p.lineas %}
-          <li>{{ l.cantidad | num }} × {{ l.descripcion or l.codigo }} — {{ (l.cantidad * l.precio) | num }}</li>
-          {% endfor %}
-        </ul>
+        <a href="/pedidos/{{ p.id }}">Ver</a>
       </td>
       <td>{{ p.total | num }}</td>
       <td>
@@ -46,6 +42,8 @@
       </td>
       <td>
         <span class="acciones-fila">
+          <a href="/pedidos/{{ p.id }}/hoja.pdf" target="_blank"
+             rel="noopener">Hoja PDF</a>
           {% if p.estado == 'web' %}
           <form method="post" action="/pedidos/web/aprobar" class="inline"
                 onsubmit="return confirm('¿Subir el pedido {{ p.numero }} al A2?')">
@@ -62,7 +60,7 @@
       </td>
     </tr>
     {% else %}
-    <tr><td colspan="8">Todavía no hay pedidos web.</td></tr>
+    <tr><td colspan="7">Todavía no hay pedidos web.</td></tr>
     {% endfor %}
   </tbody>
 </table>

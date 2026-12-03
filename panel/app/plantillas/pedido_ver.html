@@ -15,6 +15,12 @@
 {% if pedido.autorizado_nombre or pedido.autorizado_direccion %}<p><strong>Autorizado:</strong>
   {{ pedido.autorizado_nombre or "—" }}{% if pedido.autorizado_direccion %} — {{ pedido.autorizado_direccion }}{% endif %}</p>{% endif %}
 {% if pedido.referencia %}<p><strong>Referencia:</strong> {{ pedido.referencia }}</p>{% endif %}
+{% if pedido.origen == 'web' %}
+<p><strong>Datos web:</strong>
+  Tel. {{ pedido.web_telefono or "—" }} · {{ pedido.web_ciudad or "—" }}
+  {% if pedido.web_direccion %} — {{ pedido.web_direccion }}{% endif %}
+</p>
+{% endif %}
 <table>
   <thead><tr><th>Código</th><th>Descripción</th><th>Cantidad</th><th>Precio</th></tr></thead>
   <tbody>
