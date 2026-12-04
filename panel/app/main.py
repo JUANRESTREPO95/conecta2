@@ -3144,7 +3144,7 @@ def _patrones_codigo(qn: str) -> list:
     return [f"{q}%", f"%-{q}%", f"%.{q}%", f"% {q}%", f"%/{q}%"]
 
 
-def condicion_catalogo(empresa, q: str):
+def condicion_catalogo(empresa, q: str, incluir_ocultos: bool = False):
     """Condiciones SQL comunes del catálogo (internet + activo + búsqueda).
 
     Devuelve (condición, valores, orden, valores_del_orden). El orden deja
@@ -3160,7 +3160,8 @@ def condicion_catalogo(empresa, q: str):
         condicion = "p.empresa_id = ? AND p.activo = 1"
     else:
         condicion = "p.empresa_id = ? AND p.internet = 1 AND p.activo = 1"
-    condicion += " AND COALESCE(p.oculto, 0) = 0"
+    if not incluir_ocultos:
+        condicion += " AND COALESCE(p.oculto, 0) = 0"
     valores: list = [empresa["id"]]
     orden, orden_valores = "p.descripcion", []
     qn = _normaliza_busqueda(q)
@@ -3243,9 +3244,12 @@ def gestion_productos(request: Request, q: str = "", pagina: int = 1):
         return RedirectResponse("/inicio", status_code=303)
 
     por_pagina = 80
-    condicion = "p.empresa_id = ?"
-    valores = [empresa["id"]]
     q = (q or "").strip()
+    base, valores, _, _ = condicion_catalogo(
+        empresa, "", incluir_ocultos=True)
+    # Los que cumplen las condiciones del catálogo del panel, más los que ya
+    # están ocultos (para poder volver a mostrarlos aunque hayan cambiado).
+    condicion = f"(({base}) OR COALESCE(p.oculto, 0) = 1)"
     if q:
         patron = f"%{_like(q.upper())}%"
         condicion += (" AND (UPPER(p.codigo) LIKE ? ESCAPE '\\' "
