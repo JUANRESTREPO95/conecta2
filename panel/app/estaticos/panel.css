@@ -446,3 +446,8 @@ main.pantalla-ancha { max-width: 1900px; }
 .gestion-paginacion a { color: var(--primario); text-decoration: none;
   font-weight: 700; }
 .gestion-paginacion a:hover { text-decoration: underline; }
+.gestion-categoria-form { margin: 0 0 .25rem; }
+.gestion-categoria-form select { width: 100%; max-width: 230px; padding: .35rem .5rem;
+  border: 2px solid #d7cfc9; border-radius: 8px; font-size: .85rem;
+  background: #fff; color: var(--texto); }
+.gestion-categoria-form select:focus { border-color: var(--primario); outline: none; }

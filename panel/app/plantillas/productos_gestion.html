@@ -37,7 +37,32 @@
         <td class="gestion-ref">{{ p.codigo_a2 or p.codigo }}</td>
         <td>{{ p.descripcion or "—" }}</td>
         <td class="num">{{ p.precio | num }}</td>
-        <td>{{ categorias.get(p.categoria, p.categoria or "—") }}</td>
+        <td>
+          <form class="gestion-categoria-form" method="post"
+                action="/gestion/productos/categoria">
+            <input type="hidden" name="id" value="{{ p.id }}">
+            <input type="hidden" name="q" value="{{ q }}">
+            <input type="hidden" name="pagina" value="{{ pagina }}">
+            <select name="categoria" aria-label="Cambiar categoría de {{ p.codigo_a2 or p.codigo }}"
+                    onchange="this.form.submit()">
+              {% if p.categoria and p.categoria not in categorias %}
+              <option value="{{ p.categoria }}" selected>{{ p.categoria }}</option>
+              {% endif %}
+              {% for codigo, nombre in categorias.items() %}
+              <option value="{{ codigo }}"
+                      {% if p.categoria == codigo %}selected{% endif %}>{{ nombre }}</option>
+              {% endfor %}
+            </select>
+          </form>
+          {% set cambio = cambios.get(p.id) %}
+          {% if cambio and cambio.estado == 'pendiente' %}
+          <small class="sub">
+            Pendiente: {{ categorias.get(cambio.valor_nuevo, cambio.valor_nuevo) }}
+          </small>
+          {% elif cambio and cambio.estado == 'error' %}
+          <small class="error">No se pudo: {{ cambio.error }}</small>
+          {% endif %}
+        </td>
         <td>
           <form method="post" action="/gestion/productos/oculto"
                 class="gestion-switch-form">

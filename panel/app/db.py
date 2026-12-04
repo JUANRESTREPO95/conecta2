@@ -64,6 +64,25 @@ CREATE TABLE IF NOT EXISTS productos (
 CREATE INDEX IF NOT EXISTS idx_productos_desc ON productos(empresa_id, descripcion);
 CREATE INDEX IF NOT EXISTS idx_productos_codigo_a2 ON productos(empresa_id, codigo_a2);
 
+-- Cambios de catálogo que el agente debe aplicar en A2 (por ahora solo
+-- categoría). El panel los encola y el agente los confirma.
+CREATE TABLE IF NOT EXISTS productos_cambios (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    empresa_id INTEGER NOT NULL REFERENCES empresas(id),
+    producto_id INTEGER NOT NULL REFERENCES productos(id),
+    codigo_a2 TEXT NOT NULL,
+    campo TEXT NOT NULL DEFAULT 'categoria',
+    valor_anterior TEXT,
+    valor_nuevo TEXT NOT NULL,
+    estado TEXT NOT NULL DEFAULT 'pendiente',  -- pendiente | aplicado | error
+    error TEXT,
+    usuario_id INTEGER REFERENCES usuarios(id),
+    creado TEXT DEFAULT (datetime('now', 'localtime')),
+    aplicado TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_cambios_pend
+    ON productos_cambios(empresa_id, estado, id);
+
 CREATE TABLE IF NOT EXISTS stock (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     empresa_id INTEGER NOT NULL REFERENCES empresas(id),

@@ -1340,6 +1340,68 @@ async def api_categorias(request: Request):
     return {"ok": True, "guardados": guardados}
 
 
+@app.get("/api/catalogo/cambios")
+def api_catalogo_cambios(request: Request):
+    """Cambios de catálogo pendientes para que el agente los aplique en A2."""
+    usuario = usuario_agente(request)
+    if usuario is None:
+        return Response('{"error": "token inválido"}', status_code=401,
+                        media_type="application/json")
+    if not usuario["empresa_id"]:
+        return Response('{"error": "agente sin empresa"}', status_code=400,
+                        media_type="application/json")
+    filas = db.filas(
+        "SELECT id, codigo_a2, campo, valor_nuevo FROM productos_cambios "
+        "WHERE empresa_id = ? AND estado = 'pendiente' ORDER BY id LIMIT 20",
+        (usuario["empresa_id"],))
+    return {"ok": True, "cambios": [dict(f) for f in filas]}
+
+
+@app.post("/api/catalogo/cambios/estado")
+async def api_catalogo_cambios_estado(request: Request):
+    """El agente confirma si el cambio se aplicó en A2 o falló."""
+    usuario = usuario_agente(request)
+    if usuario is None:
+        return Response('{"error": "token inválido"}', status_code=401,
+                        media_type="application/json")
+    if not usuario["empresa_id"]:
+        return Response('{"error": "agente sin empresa"}', status_code=400,
+                        media_type="application/json")
+    try:
+        cuerpo = await request.json()
+    except Exception:
+        cuerpo = {}
+    if not isinstance(cuerpo, dict):
+        cuerpo = {}
+    try:
+        cambio_id = int(cuerpo.get("id"))
+    except (TypeError, ValueError):
+        return _json_error("cambio inválido")
+    estado = str(cuerpo.get("estado") or "error")
+    if estado not in ("aplicado", "error"):
+        estado = "error"
+    error = str(cuerpo.get("error") or "")[:300] or None
+    cambio = db.fila(
+        "SELECT id, producto_id, valor_nuevo FROM productos_cambios "
+        "WHERE id = ? AND empresa_id = ?",
+        (cambio_id, usuario["empresa_id"]))
+    if cambio is None:
+        return _json_error("cambio no encontrado", 404)
+    if estado == "aplicado":
+        db.ejecutar(
+            "UPDATE productos SET categoria = ?, "
+            "actualizado = datetime('now','localtime') "
+            "WHERE id = ? AND empresa_id = ?",
+            (cambio["valor_nuevo"], cambio["producto_id"],
+             usuario["empresa_id"]))
+    db.ejecutar(
+        "UPDATE productos_cambios SET estado = ?, error = ?, "
+        "aplicado = CASE WHEN ? = 'aplicado' THEN datetime('now','localtime') "
+        "ELSE aplicado END WHERE id = ? AND empresa_id = ?",
+        (estado, error, estado, cambio_id, usuario["empresa_id"]))
+    return {"ok": True}
+
+
 @app.get("/api/web/catalogo")
 def api_web_catalogo(request: Request):
     """Categorías y productos para la web de Baruj (mismo token del agente).
@@ -3266,13 +3328,24 @@ def gestion_productos(request: Request, q: str = "", pagina: int = 1):
         "ORDER BY p.descripcion LIMIT ? OFFSET ?",
         tuple(valores) + (por_pagina, max(0, pagina - 1) * por_pagina))
     categorias = {c["codigo"]: c["nombre"] for c in db.filas(
-        "SELECT codigo, nombre FROM categorias WHERE empresa_id = ?",
-        (empresa["id"],))}
+        "SELECT codigo, nombre FROM categorias WHERE empresa_id = ? "
+        "ORDER BY nombre", (empresa["id"],))}
+    cambios = {}
+    ids = [p["id"] for p in items]
+    if ids:
+        marcas = ",".join("?" * len(ids))
+        for c in db.filas(
+                "SELECT producto_id, valor_nuevo, estado, error "
+                "FROM productos_cambios WHERE empresa_id = ? "
+                f"AND producto_id IN ({marcas}) ORDER BY id DESC",
+                (empresa["id"], *ids)):
+            if c["producto_id"] not in cambios:
+                cambios[c["producto_id"]] = dict(c)
     return respuesta(request, "productos_gestion.html", {
         "empresa": empresa, "items": items, "q": q, "total": total,
         "pagina": pagina,
         "paginas": (total + por_pagina - 1) // por_pagina or 1,
-        "categorias": categorias})
+        "categorias": categorias, "cambios": cambios})
 
 
 @app.post("/gestion/productos/oculto")
@@ -3292,6 +3365,53 @@ def gestion_producto_oculto(request: Request, id: int = Form(...),
         "actualizado = datetime('now','localtime') "
         "WHERE id = ? AND empresa_id = ?",
         (valor, id, empresa["id"]))
+    return RedirectResponse(
+        f"/gestion/productos?q={quote(q or '')}&pagina={max(1, pagina)}",
+        status_code=303)
+
+
+@app.post("/gestion/productos/categoria")
+def gestion_producto_categoria(request: Request, id: int = Form(...),
+                               categoria: str = Form(...), q: str = Form(""),
+                               pagina: int = Form(1)):
+    """Encola el cambio de categoría para que el agente lo aplique en A2."""
+    usuario = requiere_rol(request, ("admin", "super"))
+    if usuario is None:
+        return RedirectResponse("/login", status_code=303)
+    empresa = empresa_del(usuario, None)
+    if empresa is None:
+        return RedirectResponse("/inicio", status_code=303)
+    producto = db.fila(
+        "SELECT id, codigo, codigo_a2, categoria FROM productos "
+        "WHERE id = ? AND empresa_id = ?", (id, empresa["id"]))
+    if producto is None:
+        return RedirectResponse("/gestion/productos?error=producto", 303)
+    destino = (categoria or "").strip()
+    if not db.fila(
+            "SELECT 1 FROM categorias WHERE empresa_id = ? AND codigo = ?",
+            (empresa["id"], destino)):
+        return RedirectResponse("/gestion/productos?error=categoria", 303)
+    if destino == (producto["categoria"] or ""):
+        return RedirectResponse(
+            f"/gestion/productos?q={quote(q or '')}&pagina={max(1, pagina)}",
+            status_code=303)
+    codigo_a2 = producto["codigo_a2"] or producto["codigo"]
+    pendiente = db.fila(
+        "SELECT id, valor_anterior FROM productos_cambios "
+        "WHERE empresa_id = ? AND producto_id = ? AND campo = 'categoria' "
+        "AND estado = 'pendiente' LIMIT 1", (empresa["id"], id))
+    if pendiente is not None:
+        db.ejecutar(
+            "UPDATE productos_cambios SET valor_nuevo = ?, usuario_id = ?, "
+            "creado = datetime('now','localtime') WHERE id = ?",
+            (destino, usuario["id"], pendiente["id"]))
+    else:
+        db.ejecutar(
+            "INSERT INTO productos_cambios (empresa_id, producto_id, "
+            "codigo_a2, campo, valor_anterior, valor_nuevo, usuario_id) "
+            "VALUES (?, ?, ?, 'categoria', ?, ?, ?)",
+            (empresa["id"], id, codigo_a2,
+             producto["categoria"] or "", destino, usuario["id"]))
     return RedirectResponse(
         f"/gestion/productos?q={quote(q or '')}&pagina={max(1, pagina)}",
         status_code=303)
