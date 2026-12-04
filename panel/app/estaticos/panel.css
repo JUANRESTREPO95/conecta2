@@ -413,3 +413,36 @@ main.pantalla-ancha { max-width: 1900px; }
 @media (max-width: 640px) {
   .cartera-columnas { grid-template-columns: 1fr; }
 }
+
+/* ---- gestión: productos y visibilidad global ---- */
+.gestion-ref { font-family: ui-monospace, "Cascadia Mono", "Consolas", monospace;
+  font-size: .88rem; font-weight: 700; white-space: nowrap; }
+.tabla-gestion td { vertical-align: middle; }
+.tabla-gestion th:nth-child(1) { width: 18%; }
+.tabla-gestion th:nth-child(3) { width: 12%; }
+.tabla-gestion th:nth-child(4) { width: 20%; }
+.tabla-gestion th:nth-child(5) { width: 14%; }
+.tabla-gestion tr.gestion-oculto td { background: color-mix(in srgb, var(--rojo) 6%, #fff); }
+.tabla-gestion tr.gestion-oculto .gestion-ref { color: var(--rojo); }
+.gestion-switch-form { margin: 0; display: flex; align-items: center; }
+.switch { display: inline-flex; align-items: center; gap: .5rem;
+  cursor: pointer; font-size: .85rem; font-weight: 700; color: var(--texto-suave);
+  margin: 0; }
+.switch input { position: absolute; width: 1px; height: 1px; opacity: 0;
+  pointer-events: none; }
+.switch__pista { position: relative; flex: 0 0 auto; width: 44px; height: 24px;
+  border-radius: 999px; background: #cbd5e1; transition: background .2s ease; }
+.switch__bola { position: absolute; top: 3px; left: 3px; width: 18px; height: 18px;
+  border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(15,23,42,.25);
+  transition: transform .2s ease; }
+.switch input:checked + .switch__pista { background: var(--rojo); }
+.switch input:checked + .switch__pista .switch__bola { transform: translateX(20px); }
+.switch input:focus-visible + .switch__pista { outline: 3px solid var(--amarillo);
+  outline-offset: 2px; }
+.switch input:disabled + .switch__pista { opacity: .6; }
+.gestion-paginacion { display: flex; gap: .8rem; align-items: center;
+  justify-content: flex-end; color: var(--texto-suave); font-size: .9rem;
+  margin-top: .8rem; }
+.gestion-paginacion a { color: var(--primario); text-decoration: none;
+  font-weight: 700; }
+.gestion-paginacion a:hover { text-decoration: underline; }

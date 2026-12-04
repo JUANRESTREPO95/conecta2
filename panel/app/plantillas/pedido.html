@@ -4,6 +4,7 @@
 {% if request.query_params.get('vacio') %}<p class="error">El carrito está vacío.</p>{% endif %}
 {% if request.query_params.get('falta_cliente') %}<p class="error">Elige el cliente antes de enviar el pedido.</p>{% endif %}
 {% if request.query_params.get('sin_stock') %}<p class="error">La existencia cambió: hay productos con cantidad mayor a la disponible. Ajusta las cantidades.</p>{% endif %}
+{% if request.query_params.get('no_disponible') %}<p class="error">Uno de los productos ya no está disponible. Quítalo del pedido e inténtalo de nuevo.</p>{% endif %}
 {% if carrito %}
 <table>
   <thead><tr><th>Código</th><th>Descripción</th><th>Cantidad</th><th>Precio</th><th>Subtotal</th><th></th></tr></thead>

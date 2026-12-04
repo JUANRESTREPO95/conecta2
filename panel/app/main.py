@@ -10,6 +10,7 @@ import unicodedata
 import uuid
 import zipfile
 from datetime import datetime
+from urllib.parse import quote
 
 from fastapi import FastAPI, File, Form, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
@@ -123,6 +124,8 @@ def seccion_de_ruta(request: Request):
     if (ruta in ("/catalogo", "/pedido", "/pedidos")
             or ruta.startswith("/pedidos/")):
         return "pedidos"
+    if ruta == "/gestion" or ruta.startswith("/gestion/"):
+        return "gestion"
     return None
 
 
@@ -148,7 +151,7 @@ def seccion_actual(request: Request, usuario=None) -> str:
 def colores_para(usuario, seccion: str = "pedidos") -> dict:
     defecto = {"color_primario": "#1e40af", "color_secundario": "#0f172a",
                "color_letra": "#ffffff", "nombre_negocio": "Conecta2", "logo": None,
-               "seccion": seccion}
+               "seccion": seccion, "ver_pedidos": False, "ver_cartera": False}
     empresa = None
     if usuario is not None:
         # el super sigue la empresa que está viendo; los demás, la suya
@@ -168,11 +171,14 @@ def colores_para(usuario, seccion: str = "pedidos") -> dict:
                  or "#0f766e")
     else:
         color = empresa["color_primario"] or "#1e40af"
+    es_super = bool(usuario and usuario["rol"] == "super")
     return {"color_primario": color,
             "color_secundario": empresa["color_secundario"],
             "color_letra": empresa["color_letra"] or "#ffffff",
             "nombre_negocio": empresa["nombre"], "logo": empresa["logo"],
-            "seccion": seccion}
+            "seccion": seccion,
+            "ver_pedidos": es_super or bandera(empresa["pedidos_activo"]),
+            "ver_cartera": es_super or bandera(empresa["cartera_activa"])}
 
 
 def fija_empresa_activa(usuario, empresa_id: int) -> None:
@@ -436,7 +442,8 @@ def producto_visible(empresa, codigo: str):
     el pedido deben aceptar exactamente lo que el catálogo muestra.
     """
     modo = (empresa["catalogo_modo"] or "internet").strip().lower()
-    condicion = "empresa_id = ? AND codigo = ?"
+    condicion = ("empresa_id = ? AND codigo = ? "
+                 "AND COALESCE(oculto, 0) = 0")
     if modo == "activos":
         condicion += " AND activo = 1"
     elif modo != "todos":
@@ -531,6 +538,7 @@ def app_datos(request: Request):
     else:
         cond_p = "p.empresa_id = ? AND p.internet = 1 AND p.activo = 1"
         oculto = "(internet = 0 OR activo = 0)"
+    cond_p += " AND COALESCE(p.oculto, 0) = 0"
     vals_p: list = [empresa["id"]]
     if desde:
         cond_p += " AND p.actualizado >= ?"
@@ -540,12 +548,21 @@ def app_datos(request: Request):
         "FROM productos p WHERE " + cond_p + " ORDER BY p.descripcion",
         tuple(vals_p))]
 
-    eliminados: list = []
+    cond_eliminados = "COALESCE(oculto, 0) = 1"
+    if oculto != "0":
+        cond_eliminados += f" OR {oculto}"
     if desde:
         eliminados = [r["codigo"] for r in db.filas(
             "SELECT codigo FROM productos WHERE empresa_id = ? "
-            "AND actualizado >= ? AND " + oculto,
+            "AND actualizado >= ? AND (" + cond_eliminados + ")",
             (empresa["id"], desde))]
+    else:
+        # sincronización completa: también se quitan los ocultos que ya
+        # estuvieran en la caché de la app
+        eliminados = [r["codigo"] for r in db.filas(
+            "SELECT codigo FROM productos WHERE empresa_id = ? "
+            "AND (" + cond_eliminados + ")",
+            (empresa["id"],))]
 
     # existencia visible según el modo de depósito de la empresa
     modo = empresa["deposito_modo"] or "1"
@@ -554,6 +571,7 @@ def app_datos(request: Request):
         cond_stock += " AND p.activo = 1"
     elif modo_cat == "internet":
         cond_stock += " AND p.internet = 1 AND p.activo = 1"
+    cond_stock += " AND COALESCE(p.oculto, 0) = 0"
     filas_stock = db.filas(
         "SELECT p.codigo, "
         "MAX(CASE WHEN s.deposito = 1 THEN s.existencia END) AS dep1, "
@@ -1352,6 +1370,7 @@ def api_web_catalogo(request: Request):
         condicion += " AND p.activo = 1"
     elif modo != "todos":
         condicion += " AND p.internet = 1 AND p.activo = 1"
+    condicion += " AND COALESCE(p.oculto, 0) = 0"
     filas = db.filas(
         "SELECT p.id, p.codigo, p.codigo_a2, p.descripcion, p.marca, "
         "p.categoria, p.unidad, p.moneda, p.precio, "
@@ -1461,7 +1480,8 @@ async def api_web_pedido(request: Request):
     for codigo, cantidad in agrupados.items():
         producto = db.fila(
             "SELECT codigo, descripcion, precio FROM productos "
-            "WHERE empresa_id = ? AND codigo = ?", (empresa["id"], codigo))
+            "WHERE empresa_id = ? AND codigo = ? "
+            "AND COALESCE(oculto, 0) = 0", (empresa["id"], codigo))
         if producto is None:
             return _json_error(f"Producto no encontrado: {codigo}", 404)
         existencia = existencia_visible(empresa, producto["codigo"])
@@ -1900,7 +1920,8 @@ def inicio(request: Request):
     return respuesta(request, "inicio.html",
                      {"hora": datetime.now().strftime("%Y-%m-%d %H:%M"),
                       "ver_pedidos": ver_pedidos,
-                      "ver_cartera": ver_cartera})
+                      "ver_cartera": ver_cartera,
+                      "ver_gestion": usuario["rol"] in ("admin", "super")})
 
 
 def datos_cartera(usuario, empresa, forzar: bool = False) -> dict:
@@ -3139,6 +3160,7 @@ def condicion_catalogo(empresa, q: str):
         condicion = "p.empresa_id = ? AND p.activo = 1"
     else:
         condicion = "p.empresa_id = ? AND p.internet = 1 AND p.activo = 1"
+    condicion += " AND COALESCE(p.oculto, 0) = 0"
     valores: list = [empresa["id"]]
     orden, orden_valores = "p.descripcion", []
     qn = _normaliza_busqueda(q)
@@ -3200,6 +3222,75 @@ def productos_de(empresa, condicion: str, valores: list, limite: int,
         return (r["dep1"] or 0) + (r["dep2"] or 0)
 
     return [{**dict(r), "existencia": existencia_que_ve(r)} for r in filas_p]
+
+
+@app.get("/gestion")
+def gestion(request: Request):
+    usuario = requiere_rol(request, ("admin", "super"))
+    if usuario is None:
+        return RedirectResponse("/login", status_code=303)
+    return RedirectResponse("/gestion/productos", status_code=303)
+
+
+@app.get("/gestion/productos")
+def gestion_productos(request: Request, q: str = "", pagina: int = 1):
+    """Todos los productos, con su visibilidad global (solo admin/super)."""
+    usuario = requiere_rol(request, ("admin", "super"))
+    if usuario is None:
+        return RedirectResponse("/login", status_code=303)
+    empresa = empresa_del(usuario, None)
+    if empresa is None:
+        return RedirectResponse("/inicio", status_code=303)
+
+    por_pagina = 80
+    condicion = "p.empresa_id = ?"
+    valores = [empresa["id"]]
+    q = (q or "").strip()
+    if q:
+        patron = f"%{_like(q.upper())}%"
+        condicion += (" AND (UPPER(p.codigo) LIKE ? ESCAPE '\\' "
+                      "OR UPPER(p.codigo_a2) LIKE ? ESCAPE '\\' "
+                      "OR UPPER(p.descripcion) LIKE ? ESCAPE '\\')")
+        valores += [patron, patron, patron]
+    total = db.fila(
+        f"SELECT COUNT(*) AS c FROM productos p WHERE {condicion}",
+        tuple(valores))["c"]
+    items = db.filas(
+        "SELECT p.id, p.codigo, p.codigo_a2, p.descripcion, p.precio, "
+        "p.categoria, COALESCE(p.oculto, 0) AS oculto "
+        f"FROM productos p WHERE {condicion} "
+        "ORDER BY p.descripcion LIMIT ? OFFSET ?",
+        tuple(valores) + (por_pagina, max(0, pagina - 1) * por_pagina))
+    categorias = {c["codigo"]: c["nombre"] for c in db.filas(
+        "SELECT codigo, nombre FROM categorias WHERE empresa_id = ?",
+        (empresa["id"],))}
+    return respuesta(request, "productos_gestion.html", {
+        "empresa": empresa, "items": items, "q": q, "total": total,
+        "pagina": pagina,
+        "paginas": (total + por_pagina - 1) // por_pagina or 1,
+        "categorias": categorias})
+
+
+@app.post("/gestion/productos/oculto")
+def gestion_producto_oculto(request: Request, id: int = Form(...),
+                            oculto: str = Form(""), q: str = Form(""),
+                            pagina: int = Form(1)):
+    """Oculta o vuelve a mostrar un producto en panel, web y APK."""
+    usuario = requiere_rol(request, ("admin", "super"))
+    if usuario is None:
+        return RedirectResponse("/login", status_code=303)
+    empresa = empresa_del(usuario, None)
+    if empresa is None:
+        return RedirectResponse("/inicio", status_code=303)
+    valor = 1 if str(oculto).strip().lower() in ("1", "on", "true", "si") else 0
+    db.ejecutar(
+        "UPDATE productos SET oculto = ?, "
+        "actualizado = datetime('now','localtime') "
+        "WHERE id = ? AND empresa_id = ?",
+        (valor, id, empresa["id"]))
+    return RedirectResponse(
+        f"/gestion/productos?q={quote(q or '')}&pagina={max(1, pagina)}",
+        status_code=303)
 
 
 @app.get("/catalogo")
@@ -3532,12 +3623,13 @@ def pedido_enviar(request: Request, referencia: str = Form(""),
         return RedirectResponse("/pedido?falta_cliente=1", status_code=303)
     # re-lee los precios de la BD (no confía en lo que vino del navegador)
     for item in carrito:
-        p = db.fila("SELECT precio, descripcion FROM productos "
-                    "WHERE empresa_id = ? AND codigo = ?",
+        p = db.fila("SELECT precio, descripcion, COALESCE(oculto, 0) AS oculto "
+                    "FROM productos WHERE empresa_id = ? AND codigo = ?",
                     (empresa["id"], item["codigo"]))
-        if p is not None:
-            item["precio"] = p["precio"]
-            item["descripcion"] = p["descripcion"]
+        if p is None or p["oculto"]:
+            return RedirectResponse("/pedido?no_disponible=1", status_code=303)
+        item["precio"] = p["precio"]
+        item["descripcion"] = p["descripcion"]
     # no permitir más cantidad que la existencia visible de cada producto
     for item in carrito:
         if item["cantidad"] > existencia_visible(empresa, item["codigo"]):

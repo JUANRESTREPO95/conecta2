@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block contenido %}
+<h1>Productos</h1>
+<p class="sub">
+  Todos los productos del catálogo. El interruptor «Oculto» los esconde del
+  panel, de la web y de la APK al mismo tiempo.
+</p>
+
+<form class="buscador" method="get" action="/gestion/productos">
+  <input name="q" type="search" value="{{ q }}"
+         placeholder="Buscar por referencia o descripción…" autocomplete="off">
+  <button type="submit">Buscar</button>
+  {% if q %}<a class="boton-secundario" href="/gestion/productos">Limpiar</a>{% endif %}
+</form>
+
+<p class="sub">
+  {{ total }} {{ "producto" if total == 1 else "productos" }} ·
+  página {{ pagina }} de {{ paginas }}
+</p>
+
+<div class="tabla-marco">
+  <table class="tabla-gestion">
+    <thead>
+      <tr>
+        <th>Referencia</th>
+        <th>Descripción</th>
+        <th class="num">Precio</th>
+        <th>Categoría</th>
+        <th>Visibilidad</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for p in items %}
+      <tr class="{% if p.oculto %}gestion-oculto{% endif %}">
+        <td class="gestion-ref">{{ p.codigo_a2 or p.codigo }}</td>
+        <td>{{ p.descripcion or "—" }}</td>
+        <td class="num">{{ p.precio | num }}</td>
+        <td>{{ categorias.get(p.categoria, p.categoria or "—") }}</td>
+        <td>
+          <form method="post" action="/gestion/productos/oculto"
+                class="gestion-switch-form">
+            <input type="hidden" name="id" value="{{ p.id }}">
+            <input type="hidden" name="q" value="{{ q }}">
+            <input type="hidden" name="pagina" value="{{ pagina }}">
+            <label class="switch">
+              <input type="checkbox" name="oculto" value="1"
+                     {% if p.oculto %}checked{% endif %}
+                     onchange="this.form.submit()">
+              <span class="switch__pista" aria-hidden="true">
+                <span class="switch__bola"></span>
+              </span>
+              <span class="switch__texto">
+                {% if p.oculto %}Oculto{% else %}Visible{% endif %}
+              </span>
+            </label>
+            <noscript>
+              <button type="submit">Guardar</button>
+            </noscript>
+          </form>
+        </td>
+      </tr>
+      {% else %}
+      <tr>
+        <td colspan="5">
+          No hay productos{% if q %} que coincidan con «{{ q }}»{% endif %}.
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+{% if paginas > 1 %}
+<p class="gestion-paginacion">
+  {% if pagina > 1 %}
+  <a href="/gestion/productos?q={{ q }}&pagina={{ pagina - 1 }}">‹ anterior</a>
+  {% endif %}
+  página {{ pagina }} de {{ paginas }}
+  {% if pagina < paginas %}
+  <a href="/gestion/productos?q={{ q }}&pagina={{ pagina + 1 }}">siguiente ›</a>
+  {% endif %}
+</p>
+{% endif %}
+{% endblock %}

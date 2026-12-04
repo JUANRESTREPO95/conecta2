@@ -27,7 +27,11 @@
     {% if usuario %}
     <nav>
       <a href="/inicio">Inicio</a>
-      {% if seccion == 'cartera' %}
+      {% if seccion == 'gestion' %}
+        <a href="/gestion/productos">Productos</a>
+        {% if ver_pedidos %}<a href="/pedidos">Pedidos</a>{% endif %}
+        {% if ver_cartera %}<a href="/cartera">Cartera</a>{% endif %}
+      {% elif seccion == 'cartera' %}
         <a href="/cartera">Cartera</a>
         <a href="/cartera?tab=transportadoras">Transportadora</a>
       {% else %}
@@ -40,6 +44,7 @@
       {% endif %}
       {# Vendedores, Apps y Configuración son los mismos en ambas secciones #}
       {% if usuario.rol in ('admin', 'super') %}
+        {% if seccion != 'gestion' %}<a href="/gestion/productos">Gestión</a>{% endif %}
         <a href="/vendedores">Vendedores</a>
         <a href="/apps">Apps</a>
       {% endif %}
@@ -54,7 +59,7 @@
   <main class="{% block clase_main %}{% endblock %}">
     {% block contenido %}{% endblock %}
   </main>
-  {% if usuario and seccion != 'cartera' %}
+  {% if usuario and seccion not in ('cartera', 'gestion') %}
   <a href="/pedido" id="carrito-flotante" class="carrito"
      {% if not carrito_n %}style="display:none"{% endif %}>
     Pedido: <span id="carrito-monto">{{ carrito_monto | num }}</span>

@@ -56,6 +56,7 @@ CREATE TABLE IF NOT EXISTS productos (
     moneda INTEGER DEFAULT 1,
     activo INTEGER DEFAULT 1,
     internet INTEGER DEFAULT 1,
+    oculto INTEGER DEFAULT 0,
     precio REAL,
     actualizado TEXT DEFAULT (datetime('now', 'localtime')),
     UNIQUE (empresa_id, codigo)
@@ -296,6 +297,7 @@ def esquema() -> None:  # crea tablas si faltan
         "ALTER TABLE empresas ADD COLUMN cliente_predeterminado_nit TEXT",
         "ALTER TABLE empresas ADD COLUMN cliente_predeterminado_rif TEXT",
         "ALTER TABLE productos ADD COLUMN codigo_busqueda TEXT",
+        "ALTER TABLE productos ADD COLUMN oculto INTEGER DEFAULT 0",
         "ALTER TABLE empresas ADD COLUMN usar_autorizados INTEGER DEFAULT 0",
         "ALTER TABLE empresas ADD COLUMN sync_autorizados_pedido INTEGER DEFAULT 0",
         "ALTER TABLE pedidos ADD COLUMN autorizado_codigo TEXT",
