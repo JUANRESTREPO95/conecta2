@@ -30,7 +30,10 @@
       {% if seccion == 'gestion' %}
         <a href="/gestion/productos">Productos</a>
         {% if ver_pedidos %}<a href="/pedidos">Pedidos</a>{% endif %}
-        {% if ver_cartera %}<a href="/cartera">Cartera</a>{% endif %}
+        {% if ver_cartera %}
+          <a href="/cartera">Cartera</a>
+          <a href="/cartera?tab=transportadoras">Transportadora</a>
+        {% endif %}
       {% elif seccion == 'cartera' %}
         <a href="/cartera">Cartera</a>
         <a href="/cartera?tab=transportadoras">Transportadora</a>
